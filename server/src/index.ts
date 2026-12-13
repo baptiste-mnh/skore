@@ -7,7 +7,6 @@ import { createServer } from "http";
 import { Server } from "socket.io";
 import express from "express";
 import cors from "cors";
-import path from "path";
 import rateLimit from "express-rate-limit";
 import {
   createRoom,
@@ -71,6 +70,14 @@ const MAX_PLAYERS_PER_ROOM = 20; // Limit players per room
 const MAX_NAME_LENGTH = 20; // Limit player name length
 const MAX_PAYLOAD_SIZE = 10000; // 10KB max for signal payload (prevents file tunneling)
 
+// Client IP of a socket: Traefik appends it to X-Forwarded-For, so the last
+// entry is the one the proxy saw (earlier entries can be forged by the client).
+function socketIp(socket: { handshake: { address: string; headers: Record<string, string | string[] | undefined> } }): string {
+  const xff = socket.handshake.headers["x-forwarded-for"];
+  const last = (Array.isArray(xff) ? xff.join(",") : xff || "").split(",").pop()?.trim();
+  return last || socket.handshake.address || "unknown";
+}
+
 // --- Rate Limiting Configuration ---
 // HTTP Rate Limiter
 const apiLimiter = rateLimit({
@@ -102,6 +109,9 @@ const isRateLimited = (socketId: string): boolean => {
 };
 
 const app = express();
+// Behind Traefik (Dokploy): the client IP is the last X-Forwarded-For entry.
+// Without this, rate limiting sees every visitor as the proxy's IP.
+app.set("trust proxy", 1);
 
 // Apply HTTP Rate Limiter
 app.use(apiLimiter);
@@ -138,13 +148,7 @@ const io = new Server(httpServer, {
   },
 });
 
-// Serve static files from client build
-app.use(express.static(path.join(__dirname, "../../client/dist")));
-
-// Catch-all route to serve index.html for any path (SPA support)
-app.get(/.*/, (req, res) => {
-  res.sendFile(path.join(__dirname, "../../client/dist/index.html"));
-});
+// The client is a separate app (skore-app): this server only serves the API and Socket.IO.
 
 // Offline player ID generation
 let offlinePlayerCounter = 0;
@@ -289,7 +293,7 @@ io.on("connection", (socket) => {
           // Rate limit check
           if (
             await isPasswordAttemptRateLimited(
-              socket.handshake.address || "unknown",
+              socketIp(socket),
               roomId
             )
           ) {
@@ -306,12 +310,12 @@ io.on("connection", (socket) => {
           if (passwordMatch) {
             authorized = true;
             await clearPasswordAttempts(
-              socket.handshake.address || "unknown",
+              socketIp(socket),
               roomId
             );
           } else {
             await recordFailedPasswordAttempt(
-              socket.handshake.address || "unknown",
+              socketIp(socket),
               roomId
             );
             socket.emit("app_error", { message: "Incorrect password" });
@@ -469,7 +473,7 @@ io.on("connection", (socket) => {
           // Rate limit check
           if (
             await isPasswordAttemptRateLimited(
-              socket.handshake.address || "unknown",
+              socketIp(socket),
               roomId
             )
           ) {
@@ -486,12 +490,12 @@ io.on("connection", (socket) => {
           if (passwordMatch) {
             authorized = true;
             await clearPasswordAttempts(
-              socket.handshake.address || "unknown",
+              socketIp(socket),
               roomId
             );
           } else {
             await recordFailedPasswordAttempt(
-              socket.handshake.address || "unknown",
+              socketIp(socket),
               roomId
             );
             socket.emit("app_error", { message: "Incorrect password" });
