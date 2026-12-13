@@ -9,6 +9,7 @@ import express from "express";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
 import {
+  store,
   createRoom,
   getRoom,
   updateRoom,
@@ -112,6 +113,20 @@ const app = express();
 // Behind Traefik (Dokploy): the client IP is the last X-Forwarded-For entry.
 // Without this, rate limiting sees every visitor as the proxy's IP.
 app.set("trust proxy", 1);
+
+// Health check, for monitoring: 200 when the server and its store (Redis) answer.
+// Before the rate limiter, so a check every minute never counts against it.
+app.get("/health", async (_req, res) => {
+  try {
+    await Promise.race([
+      store.get("__health__"),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("store timeout")), 2000)),
+    ]);
+    res.json({ status: "ok" });
+  } catch {
+    res.status(503).json({ status: "error", store: "unreachable" });
+  }
+});
 
 // Apply HTTP Rate Limiter
 app.use(apiLimiter);
