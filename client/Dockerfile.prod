@@ -1,0 +1,14 @@
+# Build the Vite app, then serve the static files with Caddy on port 3000.
+FROM node:24-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+# Vite inlines VITE_* at build time: set it in Dokploy build arguments.
+ARG VITE_SERVER_URL
+RUN npm run build
+
+FROM caddy:2-alpine
+COPY Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /app/dist /srv
+EXPOSE 3000

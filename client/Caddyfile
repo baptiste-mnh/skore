@@ -1,0 +1,13 @@
+{
+	admin off
+	auto_https off
+}
+
+# Dokploy/Traefik terminates TLS and forwards to port 3000.
+:3000 {
+	root * /srv
+	encode zstd gzip
+	file_server
+	# client-side routing: unknown paths fall back to the SPA
+	try_files {path} /index.html
+}
