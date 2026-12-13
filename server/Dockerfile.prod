@@ -7,6 +7,8 @@ COPY . .
 RUN npm run build
 
 FROM node:24-alpine
+# Security fixes published since the base image was built
+RUN apk upgrade --no-cache
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package*.json ./
